@@ -6,6 +6,8 @@ from unittest.mock import MagicMock, patch
 
 import terminal_bench_eval as tbe
 
+# :8082 no corre por defecto — es el puerto del candidato qwen3.8-27b evaluado
+# (ver proj_qwen38_evaluacion), levantarlo a mano antes de correr este test.
 MODEL = {"id": "qwen3", "model_name": "qwen3.8-27b", "base_url": "http://localhost:8082/v1", "api_key": "sk-x"}
 
 

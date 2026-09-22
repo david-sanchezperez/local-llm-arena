@@ -24,6 +24,45 @@ models:
     model_name: deepseek-v4-flash
     kind: api
 
+  # --- Candidatos para bosgame-m5 (Strix Halo, 128GB unificados) ---
+  # Referencia: benchmark publicado de apellegr/Strix-Halo-Models (mismo chip,
+  # gfx1151) -- 38 modelos comparados, tool-calling con 80 casos: Qwen3.5-122B-A10B
+  # saco 80/80 con 0 "tool leaks" (siguiente mejor, GLM-4.7-Flash, 24/80). Contrastar
+  # aqui contra sus propios numeros antes de fiarse a ciegas del benchmark ajeno.
+  # GGUF: unsloth/Qwen3.5-122B-A10B-GGUF o bartowski/Qwen_Qwen3.5-122B-A10B-GGUF
+  # (evitar variantes "uncensored"/"abliterated" de terceros).
+  # Flags de lanzamiento recomendados: --jinja --reasoning-budget 0 -ngl 999
+  # --no-mmap -c 262144 (el --reasoning-budget 0 evita que el razonamiento interno
+  # contamine la respuesta; sin el jinja template correcto el tool-calling nativo
+  # no funciona).
+  - id: qwen3.5-122b-vulkan
+    label: "Qwen3.5-122B-A10B (candidato, backend Vulkan/RADV)"
+    base_url: http://localhost:8080/v1
+    api_key: "none"
+    model_name: qwen3.5-122b-a10b
+    kind: local
+
+  - id: qwen3.5-122b-rocm
+    label: "Qwen3.5-122B-A10B (candidato, backend ROCm -- comparar contra Vulkan)"
+    base_url: http://localhost:8081/v1
+    api_key: "none"
+    model_name: qwen3.5-122b-a10b
+    kind: local
+
+  - id: gpt-oss-120b
+    label: "GPT-OSS-120B (candidato mas rapido/ligero, ~31 tok/s reportados vs ~18 de Qwen3.5-122B)"
+    base_url: http://localhost:8082/v1
+    api_key: "none"
+    model_name: gpt-oss-120b
+    kind: local
+
+  - id: ornith-1.5-35b
+    label: "Ornith-1.5-35B-A3B Q4_K_M (opcion conservadora, ya validada en el equipo viejo -- ver results/candidates/ornith-1.5-35b)"
+    base_url: http://localhost:8083/v1
+    api_key: "none"
+    model_name: ornith-1.5-35b
+    kind: local
+
 # Modelos listados pero aun no disponibles/activos (el harness los salta
 # automaticamente si su endpoint no responde via is_alive()).
 pending: []

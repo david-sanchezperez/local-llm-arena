@@ -28,8 +28,8 @@ def main():
 
     official_headers = " | ".join(official.keys())
     lines = [
-        f"| modelo | code pass | vs {baseline} | agent pass | avg turns | tool errors | ttft (s) | tok/s | {official_headers} |",
-        "|---|---|---|---|---|---|---|---|" + "---|" * len(official),
+        f"| modelo | code pass | vs {baseline} | agent pass | avg turns | tool errors | tool leaks | ttft (s) | tok/s | {official_headers} |",
+        "|---|---|---|---|---|---|---|---|---|" + "---|" * len(official),
     ]
     for mid in ids:
         c = code.get(mid)
@@ -46,12 +46,19 @@ def main():
         agent_str = f"{a['passed']}/{a['total']}" if a else "-"
         turns_str = str(a["avg_turns"]) if a else "-"
         errs_str = str(a["tool_errors"]) if a else "-"
+        # "tool leaks": el modelo volcó el tool call como JSON crudo en el texto en vez
+        # de usar el campo tool_calls estructurado (agent_eval.py ya lo detecta via su
+        # parser de fallback; solo faltaba sacarlo a la tabla). Métrica separada de
+        # tool_errors porque mide fallo de *formato*, no de lógica -- ver caso de
+        # benchmarking en Strix-Halo-Models (apellegr), donde separa "tool leaks" de
+        # aciertos y encuentra modelos que razonan bien pero incumplen el formato.
+        leaks_str = str(a["fallback_parser_used"]) if a else "-"
         ttft_str = str(p["ttft_s"]) if p else "-"
         toks_str = str(p["tok_s"]) if p else "-"
         official_str = " | ".join(
             f"{r[mid]['passed']}/{r[mid]['total']}" if mid in r else "-" for r in official.values()
         )
-        lines.append(f"| {mid} | {code_str} | {delta_str} | {agent_str} | {turns_str} | {errs_str} | {ttft_str} | {toks_str} | {official_str} |")
+        lines.append(f"| {mid} | {code_str} | {delta_str} | {agent_str} | {turns_str} | {errs_str} | {leaks_str} | {ttft_str} | {toks_str} | {official_str} |")
 
     out = "\n".join(lines)
     (RESULTS / "leaderboard.md").write_text(out + "\n")

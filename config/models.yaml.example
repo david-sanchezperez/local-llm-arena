@@ -35,32 +35,29 @@ models:
   # --no-mmap -c 262144 (el --reasoning-budget 0 evita que el razonamiento interno
   # contamine la respuesta; sin el jinja template correcto el tool-calling nativo
   # no funciona).
-  - id: qwen3.5-122b-vulkan
-    label: "Qwen3.5-122B-A10B (candidato, backend Vulkan/RADV)"
+  # Despliegue actual en bosgame-m5 (ver ~/PORTS.md):
+  #   :8080 llama-server  -> Ornith-1.5-35B (siempre cargado)
+  #   :8083 llama-router  -> GPT-OSS-120B / Qwen3.5-122B-A10B (carga bajo demanda:
+  #                          la primera peticion a cada uno tarda ~30 s en cargar)
+  - id: ornith-1.5-35b
+    label: "Ornith-1.5-35B-A3B Q4_K_M (:8080, siempre cargado)"
     base_url: http://localhost:8080/v1
     api_key: "none"
-    model_name: qwen3.5-122b-a10b
-    kind: local
-
-  - id: qwen3.5-122b-rocm
-    label: "Qwen3.5-122B-A10B (candidato, backend ROCm -- comparar contra Vulkan)"
-    base_url: http://localhost:8081/v1
-    api_key: "none"
-    model_name: qwen3.5-122b-a10b
+    model_name: ornith-1.5-35b
     kind: local
 
   - id: gpt-oss-120b
-    label: "GPT-OSS-120B (candidato mas rapido/ligero, ~31 tok/s reportados vs ~18 de Qwen3.5-122B)"
-    base_url: http://localhost:8082/v1
+    label: "GPT-OSS-120B MXFP4 (:8083, router)"
+    base_url: http://localhost:8083/v1
     api_key: "none"
     model_name: gpt-oss-120b
     kind: local
 
-  - id: ornith-1.5-35b
-    label: "Ornith-1.5-35B-A3B Q4_K_M (opcion conservadora, ya validada en el equipo viejo -- ver results/candidates/ornith-1.5-35b)"
+  - id: qwen3.5-122b-a10b
+    label: "Qwen3.5-122B-A10B MXFP4_MOE (:8083, router)"
     base_url: http://localhost:8083/v1
     api_key: "none"
-    model_name: ornith-1.5-35b
+    model_name: qwen3.5-122b-a10b
     kind: local
 
 # Modelos listados pero aun no disponibles/activos (el harness los salta

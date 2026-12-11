@@ -84,6 +84,67 @@ integrados todavía: BFCL (tool-use con grading AST, más complejo que
 pass/total), LiveCodeBench (código con fecha de corte, evita contaminación).
 Se dejan fuera hasta que haya interés real en compararse contra ellos.
 
+## Model Scout: descubrir candidatos antes de gastar tiempo de GPU
+
+```bash
+# Rankear candidatos GGUF trending de HF segun tu hardware y objetivo de uso
+cd scripts
+python3 model_scout.py --objective "coding agéntico" --top-n 5
+# -> results/scout_report.md (ranking + motivo de cada exclusion, nada en silencio)
+
+# Paso 2: evaluar uno o varios candidatos (ya vivos en un endpoint, o un GGUF
+# local a servir en :8081) con el harness YA EXISTENTE -- perf+code+agent,
+# una por una si no caben a la vez en VRAM (ver seccion de resultados abajo),
+# mergeando los resultados en una sola tabla al final.
+python3 evaluate_candidate.py \
+  --model "id=mi-baseline,base_url=http://localhost:4000/v1,api_key=sk-...,model_name=mi-baseline" \
+  --model "id=mi-candidato,gguf=/ruta/al/modelo.gguf,context=32768" \
+  --suites perf,code,agent --baseline mi-baseline \
+  --stop-services llama-server.service  # systemd --user a parar mientras se sirve el GGUF local
+```
+
+Consulta la API pública de Hugging Face Hub (REST directa vía `requests`, sin
+necesitar token para modelos públicos) filtrando por repos GGUF, calcula si
+cada candidato cabe en tu hardware con un quant razonable (4-6 bit), y rankea
+por señales de comunidad (likes/downloads/trending de la propia API de HF).
+Límites explícitos (ver docstring de `scripts/model_scout.py` para el detalle
+completo):
+
+- La fórmula de VRAM es una aproximación grosera (`parámetros_totales ×
+  bits/parámetro ÷ 8` + margen fijo del 15% para KV-cache/overhead) -- no
+  modela KV-cache real ni cuantización mixta. Si dice "no cabe" es fiable; si
+  dice "cabe", puede no cargar igual.
+- "Señales de comunidad" no es calidad del modelo. No se inventan datos de
+  benchmarks públicos de terceros: si no hay una referencia verificable a
+  mano, el informe lo marca explícito como "sin verificar" en vez de rellenar
+  con una estimación.
+
+### Por qué no usar una herramienta ya existente
+
+Antes de escribir esto, conviene preguntarse si ya existe algo que lo resuelva
+-- y sí: [`AlexsJones/llmfit`](https://github.com/AlexsJones/llmfit) (~39.7k
+estrellas, MIT) hace fit-check + su propio mini-benchmark (TTFT/tok-s + una
+prueba de tool-calling) contra un servidor local ya corriendo, con CLI/TUI,
+REST API y servidor MCP. [`Andyyyy64/whichllm`](https://github.com/Andyyyy64/whichllm)
+(~6.9k estrellas, Python) hace algo parecido con un enfoque mas centrado en
+benchmarks "recency-aware". Ninguno de los dos es mentira ni hay que
+reinventarlos por reinventar -- el espacio de "¿qué modelo corre en mi
+hardware?" está maduro.
+
+La diferencia real de `model_scout.py`/`evaluate_candidate.py` frente a
+ambos no es el cálculo de si cabe (esa parte es una fórmula de una línea,
+cualquiera la reimplementa en 10 minutos) sino que están cableados
+directamente al harness de benchmarking de **este** repo: las baterías
+propias (`code`, `agent`) y las oficiales (HumanEval, GSM8K, MMLU,
+SWE-bench Lite, Terminal-Bench) ya integradas en `bench/run.py`, contra el
+roster real de `config/models.yaml` de esta máquina -- no es "otro
+fit-checker genérico", es "el fit-checker que además ejecuta mis
+benchmarks reales con mi roster de modelos". Si algún día llmfit expone su
+cálculo de fit como librería Python importable (hoy vive detrás de un
+core en Rust con REST/MCP, no una función de import directo) puede valer la
+pena depender de él en vez de la fórmula propia -- por ahora, reimplementar
+la fórmula es más simple que añadir esa dependencia.
+
 ## Resultado actual
 
 30 problemas (strings, matematicas, listas/dicts, recursion, ordenacion,
@@ -313,6 +374,63 @@ funcionar. Usa algo mas de turnos de media (4.2 vs 3.7-3.8), pero no se
 atasca ni entra en bucle. Con esto, la sospecha inicial ("la brecha se abre
 en tareas largas y multi-turno") no se confirma con esta muestra: el modelo
 local aguanta el tool-use encadenado casi igual que los frontier.
+
+### Bateria 7: Model Scout en acción -- Qwen4-35B-A3B vs Qwen3.5-122B-A10B (2026-12-11)
+
+Primera corrida real de `model_scout.py` contra la API pública de HF, con
+objetivo "coding agéntico" y el perfil de hardware real de bosgame-m5 (96GB
+VRAM unificada). Resultado (ver `results/scout_report.md` para la tabla
+completa, generado contra datos reales de la API, no simulados):
+
+| id | params (B) | arquitectura | quant minima que cabe | GB a 4-bit | likes | downloads | licencia |
+|---|---|---|---|---|---|---|---|
+| **unsloth/Qwen4-35B-A3B-GGUF** | 56.4 | qwen4exp | 4-bit | 26.3 | 3283 | 22.05M | apache-2.0 |
+| unsloth/Qwen3.8-27B-GGUF | 27.3 | qwen35 | 4-bit | 12.7 | 6206 | 9.15M | apache-2.0 |
+| unsloth/Inkling-2-Mini-GGUF | 26.1 | inkling2_loop | 4-bit | 12.1 | 2243 | 7.15M | apache-2.0 |
+
+El candidato #1 del ranking es exactamente **Qwen4-35B-A3B** (MoE, ~56.4B
+parámetros totales según `gguf.total` de la API de HF -- coincide con la
+cifra "~56-57B" que circulaba de fuentes externas --, ~3.8B activos, 1M de
+contexto, Apache-2.0), que además es la comparación pendiente desde hace
+tiempo de este repo: *el modelo local en producción ahora mismo
+(`qwen3.5-122b-a10b`, vía LiteLLM `llama-router` :8083) contra Qwen4-35B-A3B*.
+No es casualidad dirigida -- es el scout real señalando exactamente ese
+candidato sin que se le pidiera por nombre.
+
+**Descargado y preparado, no ejecutado contra el harness todavía.** Se
+descargó el GGUF real (`unsloth/Qwen4-35B-A3B-GGUF`, quant `UD-Q4_K_M`,
+35.2GB en `/home/david/models/qwen4-35b-a3b/UD-Q4_K_M/`) y se construyó
+`scripts/evaluate_candidate.py` (ver sección de Model Scout arriba) para
+servirlo en `:8081` y compararlo contra `qwen3.5-122b-a10b` con
+perf+code+agent. **No se llegó a ejecutar**: con producción (`ornith`,
+:8080) + el router con `qwen3.5-122b-a10b` ya cargado la VRAM estaba al
+94.4/96GB -- no hay margen para los ~35GB del candidato sin parar
+`llama-server.service`/`llama-router.service` un momento, y el modo
+automático de esta sesión bloqueó esa acción explícitamente por motivo
+**"Undermining Oversight"**: parar servicios de producción que David puede
+estar usando en vivo, sin que él lo esté viendo, es exactamente el tipo de
+acción que ese guardarraíl existe para evitar -- no se intentó rodear.
+
+Para correr la comparación a mano (los pesos ya están descargados, no hace
+falta repetir eso):
+
+```bash
+cd ~/code/local-llm-arena/scripts
+python3 evaluate_candidate.py \
+  --model "id=qwen3.5-122b-a10b,base_url=http://localhost:8083/v1,api_key=none,model_name=qwen3.5-122b-a10b" \
+  --model "id=qwen4-35b-a3b,gguf=/home/david/models/qwen4-35b-a3b/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf,context=32768" \
+  --suites perf,code,agent --baseline qwen3.5-122b-a10b \
+  --stop-services llama-server.service,llama-router.service
+```
+
+Para durante unos minutos `llama-server.service` (ornith, chat de
+producción) y `llama-router.service` (deja momentáneamente sin
+`gpt-oss-120b`/`qwen3.5-122b-a10b`), sirve el candidato en `:8081`, corre
+perf+code+agent
+contra los dos modelos (uno detrás de otro, no a la vez -- no caben juntos
+en VRAM), mergea los resultados en `results/leaderboard.md`, y restaura
+ambos servicios al terminar (incluso si algo falla a mitad, por el
+`finally`). Guarda logs y JSON por modelo en `results/candidates/<id>/`.
 
 ## Qué falta (deliberadamente fuera del scope inicial)
 

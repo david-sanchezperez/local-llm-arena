@@ -17,13 +17,21 @@ Bloque leído por `obsidian-ideas/generate_projects.py` para que el
 clasificador de encaje (`review.evaluate_fit`) sepa qué puede pedirle a este
 proyecto, no solo que existe.
 
+Nota (2026-12-11): la cifra de VRAM de abajo estaba en 24GB (RTX 3090 Ti,
+hardware ya retirado, ver `proj_bosgame_hardware_migracion`). Corregida a
+96GB porque la máquina real ahora es bosgame-m5 (AMD Strix Halo, iGPU, sin
+GPU NVIDIA dedicada), con 96GB de VRAM unificada reservados por BIOS
+(confirmado vía `/proc/cmdline` y sysfs `mem_info_vram_total`) y ~32GB de
+RAM de sistema aparte. Ver `scripts/model_scout.py` para el cálculo de
+"cabe o no" con este presupuesto.
+
 ```yaml
 capabilities:
   - id: evaluate-llm-candidate
     when: >
       una noticia o idea menciona un modelo LLM nuevo con pesos abiertos
       (checkpoint público, GGUF disponible o cuantizable) cuyo tamaño quepa
-      en 24GB de VRAM en alguna cuantización razonable (4-6 bit)
+      en 96GB de VRAM unificada en alguna cuantización razonable (4-6 bit)
     action: >
       crear una tarea con tenant=host_gpu y task_kind=evaluate pidiendo que
       se compare el candidato contra el campeón actual (ver `models:` en
